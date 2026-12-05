@@ -120,7 +120,7 @@ function viewScan() {
   const modes = [["tick", "A tick"], ["skin", "A skin reaction"], ["contactPlant", "I touched a plant"], ["ingestionPlant", "Someone swallowed a plant"]];
   const eff = effective(), tier = state.shown ? evaluate(eff, state.mode) : null;
   main.innerHTML = `<h1>Scan</h1>
-  <p class="card" style="margin-top:0"><b>Photos are not analyzed.</b> This prototype has no image model. A photo cannot tell what caused a mark, whether a tick passed on an illness, or how serious a reaction is. Symptoms always come first.</p>
+  <div class="card" style="margin-top:0"><b>About the image check</b><p>A small neural network (MobileNetV3) was trained on about 5,500 licensed iNaturalist photos of 5 ticks and 8 plants, then tested on 1,581 photos from observers it had not seen. It answers only when it is at least 60% confident. In that test:</p><ul><li>It answered for 73.6% of tick and plant photos.</li><li>When it answered, it was right 90.8% of the time (95% CI 88.7 to 92.5).</li><li>It correctly declined 93.2% of photos of other things (95% CI 90.2 to 95.4).</li><li>Plants did better than ticks. The brown dog tick is not reliable (16 test photos).</li></ul><p class="small">Limits: test photos came from iNaturalist, not from Arkansas field use. This is not a clinical validation. A photo cannot tell what caused a mark, whether a tick passed on an illness, or how serious a reaction is. Skin photos are never analyzed. Symptoms always come first. Photo credits are in the project files.</p></div>
   <h2>What do you need help with?</h2>
   <div class="seg" role="group" aria-label="Exposure type">${modes.map(([id, t]) => `<button data-mode="${id}" aria-pressed="${state.mode === id}">${t}</button>`).join("")}</div>
   <h2>Any of these right now?</h2>
@@ -143,7 +143,7 @@ function cameraBlock() {
   const cur = state.photo;
   return `<h2>Photo (optional)</h2>
   <div class="card">
-    ${cur ? `<img class="photo" alt="Your captured photo" src="${cur}"><p class="small">Your photo stays in this browser tab. It is not analyzed and not uploaded.</p>
+    ${cur ? `<img class="photo" alt="Your captured photo" src="${cur}"><p class="small">Your photo stays in this browser tab and is not uploaded. The optional image check runs on this device.</p>
       <div class="row"><button class="btn secondary" id="again">Scan next</button><button class="btn secondary" id="clearPhoto">Remove photo</button></div>`
       : `<div id="camwrap"><p class="small">Open the camera to frame the area. Hold steady and it captures on its own, or press the shutter.</p>
         <div class="row"><button class="btn" id="openCam">Open camera</button><label class="btn secondary" for="file">Choose a photo</label><input id="file" type="file" accept="image/*" capture="environment" hidden></div></div>`}
@@ -163,7 +163,7 @@ function resultHTML(tier) {
     if (state.mode === "ingestionPlant") ids.push("plant-unknown");
   }
   if (state.mode === "contactPlant" && tier < 4) h += plantResult();
-  if (state.photo && state.mode !== "contactPlant") h += `<div class="card"><h3>Your photo</h3><p>The photo was captured on this device and was not analyzed. No insect, plant, or illness was identified.</p>
+  if (state.photo && state.mode !== "contactPlant") h += `<div class="card"><h3>Your photo</h3>${state.mode === "skin" ? `<p>Skin photos are never analyzed. A photo cannot tell what caused a mark or how serious it is. Symptoms and a clinician decide.</p>` : `<p>Optional image check. It runs on this device with a model trained for 5 ticks and 8 plants. Measured results are on the About screen.</p><div class="row"><button class="btn secondary" id="analyze">Analyze photo</button></div><div id="mlOut" aria-live="polite"></div>`}
    <label class="check"><input type="checkbox" id="keep"><span>Keep photo with saved result</span></label></div>`;
   h += [...new Set(ids)].map(id => card(id)).filter(Boolean).map(c => cardHTML(c, { save: false })).join("");
   h += `<div class="row"><button class="btn" id="saveResult">Save this result</button></div>`;
@@ -184,6 +184,7 @@ function bindScan() {
   $("#ex")?.addEventListener("change", e => { state.example = e.target.value; state.shown = false; $("#result").innerHTML = ""; });
   $("#check").onclick = () => { stopCam(); state.shown = true; viewScan(); $("#result").scrollIntoView({ behavior: "smooth" }); };
   $("#openCam")?.addEventListener("click", openCamera);
+  $("#analyze")?.addEventListener("click", analyzePhoto);
   $("#file")?.addEventListener("change", e => { const f = e.target.files[0]; if (f) fileToPhoto(f); });
   $("#again")?.addEventListener("click", () => { state.photo = null; state.shown = false; viewScan(); openCamera(); });
   $("#clearPhoto")?.addEventListener("click", () => { state.photo = null; state.shown = false; viewScan(); });
@@ -369,3 +370,47 @@ function route() {
   window.addEventListener("hashchange", route); route();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
+
+
+/* ---------- Image check: MobileNetV3 trained on iNaturalist photos, runs in the browser (onnxruntime-web) ---------- */
+const ML_NAMES = { american_dog_tick: "American dog tick", blacklegged_tick: "Blacklegged (deer) tick", brown_dog_tick: "Brown dog tick", gulf_coast_tick: "Gulf Coast tick", lone_star_tick: "Lone star tick",
+  horsenettle: "Horsenettle", poison_ivy: "Poison ivy", poison_oak: "Poison oak", poison_sumac: "Poison sumac", pokeweed: "Pokeweed", spurge: "Spurge", virginia_creeper: "Virginia creeper", water_hemlock: "Water hemlock" };
+let mlSession = null, mlLabels = null;
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("script")); document.head.appendChild(s); }); }
+async function loadML(out) {
+  if (mlSession) return;
+  out.innerHTML = `<p class="small">Loading the image model (about 17 MB the first time).</p>`;
+  if (!window.ort) await loadScript("https://cdn.jsdelivr.net/npm/onnxruntime-web@1/dist/ort.min.js");
+  mlLabels = await (await fetch("model/labels.json")).json();
+  const buf = await (await fetch("model/model.onnx")).arrayBuffer();
+  mlSession = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
+}
+function imageEl(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+/* Same steps as training: resize shorter side to 256, center crop 224, normalize with ImageNet mean and std. */
+async function toTensor(src) {
+  const img = await imageEl(src), sc = 256 / Math.min(img.width, img.height), w = Math.round(img.width * sc), h = Math.round(img.height * sc);
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(Math.round((w - 224) / 2), Math.round((h - 224) / 2), 224, 224).data, f = new Float32Array(3 * 224 * 224), mean = [0.485, 0.456, 0.406], sd = [0.229, 0.224, 0.225];
+  for (let i = 0; i < 224 * 224; i++) for (let k = 0; k < 3; k++) f[k * 224 * 224 + i] = (d[i * 4 + k] / 255 - mean[k]) / sd[k];
+  return new ort.Tensor("float32", f, [1, 3, 224, 224]);
+}
+async function analyzePhoto() {
+  const out = $("#mlOut"), btn = $("#analyze"); if (!out || !state.photo) return;
+  btn.disabled = true;
+  try {
+    await loadML(out);
+    out.innerHTML = `<p class="small">Analyzing on this device...</p>`;
+    const r = await mlSession.run({ image: await toTensor(state.photo) }), z = Array.from(r[Object.keys(r)[0]].data), mx = Math.max(...z);
+    const e = z.map(v => Math.exp(v - mx)), sum = e.reduce((a, b) => a + b, 0), p = e.map(v => v / sum), cls = mlLabels.classes, thr = mlLabels.reject_threshold;
+    const order = p.map((v, i) => i).sort((a, b) => p[b] - p[a]), top = order[0], answered = cls[top] !== "other" && p[top] >= thr;
+    const shown = order.filter(i => cls[i] !== "other").slice(0, 3);
+    out.innerHTML = `<div class="card"><span class="chip scripted">Trained on photos, tested on photos it had not seen</span>
+      <h3>${answered ? "Possible match, not confirmed" : "Unable to identify"}</h3>
+      ${answered ? `<table>${shown.map(i => `<tr><th>${esc(ML_NAMES[cls[i]])}</th><td>confidence ${Math.round(p[i] * 100)}%</td></tr>`).join("")}</table>`
+        : `<p>The model is not confident that this is one of the ticks or plants it knows. Try a closer, steadier photo in good light. This does not mean anything is safe.</p>`}
+      <p class="small">Confidence is how sure the model is, not the chance it is right. It was tested on iNaturalist photos, not on photos taken in Arkansas. When it answers, it was right about 91% of the time in that test, and it answered for about 74% of tick and plant photos. Ticks are less reliable than plants, and the brown dog tick is not reliable. A guess cannot tell you whether a tick carried an illness or whether a plant caused a rash. Do not touch an unknown plant or eat it. Symptoms always come first.</p></div>`;
+  } catch (err) {
+    out.innerHTML = `<p class="card"><b>The image check could not run.</b> It needs an internet connection the first time to load the model. Your symptom guidance above is not affected.</p>`;
+  }
+  btn.disabled = false;
+}
