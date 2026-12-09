@@ -21,21 +21,21 @@ const setSetting = (k, v) => { const s = settings(); s[k] = v; store.set("naturv
 
 /* ---------- Triage: port of Triage.swift ---------- */
 const FLAGS = [
-  ["breathingTrouble", "Trouble breathing"],
+  ["breathingTrouble", "Difficulty breathing"],
   ["throatSwelling", "Swelling of the throat or tongue"],
-  ["collapse", "Fainting, collapse, or cannot wake up"],
-  ["widespreadHives", "Hives over much of the body"],
+  ["collapse", "Loss of consciousness or collapse"],
+  ["widespreadHives", "Widespread hives"],
   ["possibleSnakebite", "Possible snakebite"],
-  ["possibleIngestion", "Someone may have ingested a plant"],
+  ["possibleIngestion", "Possible plant ingestion"],
   ["fever", "Fever"],
   ["chills", "Chills"],
   ["worseningPainOrSwelling", "Pain or swelling is getting worse"],
-  ["drainage", "Pus or drainage"],
+  ["drainage", "Pus or wound drainage"],
   ["eyeOrFaceReaction", "Reaction on the eyes or face"],
-  ["rapidlySpreadingReaction", "Redness or rash spreading fast"],
-  ["mouthOrGenitalRash", "Rash in the mouth or genital area"],
+  ["rapidlySpreadingReaction", "Rapidly spreading redness or rash"],
+  ["mouthOrGenitalRash", "Rash involving the mouth or genital area"],
   ["widespreadRash", "Rash over a large area"],
-  ["severeItching", "Severe itching"],
+  ["severeItching", "Severe itching (pruritus)"],
   ["unsure", "I am not sure what is happening"]
 ];
 const TIERS = [
@@ -117,18 +117,26 @@ document.addEventListener("click", e => {
 
 /* ---------- Views ---------- */
 const KINDS = {
-  tick: ["tick", "I found a tick", "Check symptoms, then read what to do next."],
-  skin: ["skin", "I have a bite, sting, or skin reaction", "Check symptoms and read general guidance."],
-  plant: ["contactPlant", "I had contact with a plant", "Check symptoms and read about look-alike plants."],
-  swallowed: ["ingestionPlant", "Someone may have ingested a plant", "Check symptoms. Poison Control is one tap away."]
+  tick: ["tick", "Potential tick bite", "Review symptoms and tick bite guidance."],
+  skin: ["skin", "Skin rash or insect bite", "Review symptoms and general skin guidance."],
+  plant: ["contactPlant", "Plant contact exposure", "Review symptoms and look-alike plant information."],
+  swallowed: ["ingestionPlant", "Possible plant ingestion", "Review symptoms. Poison Control is one tap away."]
 };
 function resetFlow() { state.flags = {}; state.shown = false; state.photo = null; state.tray = []; state.example = "unknown"; }
+const ICONS = {"tick": "<circle cx=\"12\" cy=\"13\" r=\"5\"/><path d=\"M12 8V5M8 9L5.5 7M16 9l2.5-2M7 14H4M17 14h3M8.5 17.5L6 20M15.5 17.5L18 20\"/>", "skin": "<path d=\"M12 3c3 4 6 6.5 6 10a6 6 0 0 1-12 0c0-3.500 3-6 6-10z\"/>", "plant": "<path d=\"M5 19c0-8 5-13 14-14 0 9-5 14-13 14M5 19c2-4 5-7 9-9\"/>", "swallow": "<path d=\"M12 4l9 16H3z\"/><path d=\"M12 10v4M12 17h.01\"/>", "plan": "<path d=\"M3 20l6-12 4 7 3-4 5 9z\"/>", "learn": "<path d=\"M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h7\"/>"};
+const ico = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 function viewHelp() {
   state.kind = null;
-  main.innerHTML = `<section class="hero"><p class="eyebrow">Naturva</p><h1>What do you need help with?</h1><p>Pick the one that fits. The next page asks a few quick questions.</p></section>
-  <div class="options">${Object.entries(KINDS).map(([k, [m, t, d]], i) => `<a class="opt o${i % 3}" href="#/scan/${k}"><span><b>${esc(t)}</b><span class="s">${esc(d)}</span></span></a>`).join("")}
-  <a class="opt o1" href="#/plan"><span><b>I am planning a trip</b><span class="s">Seasonal tips and trail guides.</span></span></a>
-  <a class="opt o2" href="#/learn"><span><b>I want to learn how to prevent problems</b><span class="s">Short guides for ticks, plants, and bites.</span></span></a></div>`;
+  const opts = [
+    ...Object.entries(KINDS).map(([k, [m, t, d]]) => ({ href: "#/scan/" + k, i: { tick: "tick", skin: "skin", plant: "plant", swallowed: "swallow" }[k], t, d })),
+    { href: "#/plan", i: "plan", t: "Trip planning", d: "Seasonal precautions and trail guidance." },
+    { href: "#/learn", i: "learn", t: "Prevention education", d: "Short guides on ticks, plants, and bites." }
+  ];
+  const day = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  main.innerHTML = `<section class="hero"><p class="eyebrow">${esc(day)}</p><h1><span>Know before you go.</span><span class="b">Outdoors, with confidence.</span></h1><p class="sub">Quick guidance for ticks, plants, and bites in Arkansas.</p></section>
+  <div class="facts"><div><b>Arkansas</b><span>Regional focus</span></div><div><b>Private</b><span>Stays on this device</span></div><div><b>Education</b><span>Not a diagnosis</span></div></div>
+  <h2 class="sec">What do you need help with?</h2>
+  <div class="options">${opts.map((o, n) => `<a class="opt o${n % 3}" href="${o.href}"><span class="ic">${ico(o.i)}</span><span class="tx"><b>${esc(o.t)}</b><span class="s">${esc(o.d)}</span></span></a>`).join("")}</div>`;
 }
 function viewScan(kind) {
   kind = kind || state.kind; const k = KINDS[kind]; if (!k) return viewHelp();
@@ -141,7 +149,7 @@ function viewScan(kind) {
   <p class="small">No listed warning sign selected does not mean you do not need care.</p></div>
   ${state.mode === "contactPlant" ? plantPicker() : ""}
   ${state.mode !== "contactPlant" ? cameraBlock() : ""}
-  <div class="row"><button class="btn" id="check">Check symptoms and show guidance</button></div>
+  <div class="row"><button class="btn" id="check">Review symptoms and show guidance</button></div>
   <div id="result">${state.shown ? resultHTML(tier) : ""}</div>`;
   bindScan();
 }
