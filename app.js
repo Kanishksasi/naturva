@@ -26,7 +26,7 @@ const FLAGS = [
   ["collapse", "Fainting, collapse, or cannot wake up"],
   ["widespreadHives", "Hives over much of the body"],
   ["possibleSnakebite", "Possible snakebite"],
-  ["possibleIngestion", "Someone may have swallowed a plant"],
+  ["possibleIngestion", "Someone may have ingested a plant"],
   ["fever", "Fever"],
   ["chills", "Chills"],
   ["worseningPainOrSwelling", "Pain or swelling is getting worse"],
@@ -56,7 +56,7 @@ const effective = () => ({ ...state.flags, possibleIngestion: !!state.flags.poss
 
 /* ---------- Plant examples (scripted, not based on any photo) ---------- */
 const PLANTS = {
-  poison_ivy: { title: "Similar to poison ivy", name: "Poison ivy", sci: "Toxicodendron radicans", look: "Virginia creeper and box elder seedlings look similar.", rows: [["Where it is from", "Native to North America."], ["Where it grows", "Woods, trail edges, fences, and stream banks. It grows as a vine or a low shrub."], ["Health effects", "The plant oil can cause an itchy rash with blisters in many people."], ["How contact happens", "Touch. The oil also spreads on clothes, tools, and pets."]], cardId: "ivy-contact" },
+  poison_ivy: { title: "Similar to poison ivy", name: "Poison ivy", sci: "Toxicodendron radicans", look: "Virginia creeper and box elder seedlings look similar.", rows: [["Where it is from", "Native to North America."], ["Where it grows", "Woods, trail edges, fences, and stream banks. It grows as a vine or a low shrub."], ["Health effects", "The plant oil can cause an itchy rash with blisters in many people."], ["How contact happens", "Direct skin contact. The oil also spreads on clothes, tools, and pets."]], cardId: "ivy-contact" },
   spurge: { title: "Similar to spurge", name: "Spurge", sci: "Euphorbia species", look: "Many low weeds look similar. Several kinds of spurge grow in Arkansas.", rows: [["Where it is from", "Some kinds are native. Others were brought in."], ["Where it grows", "Lawns, gardens, roadsides, and open ground."], ["Health effects", "The milky sap can irritate skin and eyes."], ["How contact happens", "Sap on the skin or in the eyes."]], cardId: "spurge" },
   unknown: { title: "Unable to identify" },
   multiple: { title: "Multiple plants" }
@@ -116,16 +116,28 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- Views ---------- */
-function viewScan() {
-  const modes = [["tick", "A tick"], ["skin", "A skin reaction"], ["contactPlant", "I touched a plant"], ["ingestionPlant", "Someone swallowed a plant"]];
+const KINDS = {
+  tick: ["tick", "I found a tick", "Check symptoms, then read what to do next."],
+  skin: ["skin", "I have a bite, sting, or skin reaction", "Check symptoms and read general guidance."],
+  plant: ["contactPlant", "I had contact with a plant", "Check symptoms and read about look-alike plants."],
+  swallowed: ["ingestionPlant", "Someone may have ingested a plant", "Check symptoms. Poison Control is one tap away."]
+};
+function resetFlow() { state.flags = {}; state.shown = false; state.photo = null; state.tray = []; state.example = "unknown"; }
+function viewHelp() {
+  state.kind = null;
+  main.innerHTML = `<section class="hero"><p class="eyebrow">Naturva</p><h1>What do you need help with?</h1><p>Pick the one that fits. The next page asks a few quick questions.</p></section>
+  <div class="options">${Object.entries(KINDS).map(([k, [m, t, d]], i) => `<a class="opt o${i % 3}" href="#/scan/${k}"><span><b>${esc(t)}</b><span class="s">${esc(d)}</span></span></a>`).join("")}
+  <a class="opt o1" href="#/plan"><span><b>I am planning a trip</b><span class="s">Seasonal tips and trail guides.</span></span></a>
+  <a class="opt o2" href="#/learn"><span><b>I want to learn how to prevent problems</b><span class="s">Short guides for ticks, plants, and bites.</span></span></a></div>`;
+}
+function viewScan(kind) {
+  kind = kind || state.kind; const k = KINDS[kind]; if (!k) return viewHelp();
+  state.kind = kind; state.mode = k[0];
   const eff = effective(), tier = state.shown ? evaluate(eff, state.mode) : null;
-  main.innerHTML = `<h1>Scan</h1>
-  <div class="card" style="margin-top:0"><b>About the image check</b><p>A small neural network (MobileNetV3) was trained on about 5,500 licensed iNaturalist photos of 5 ticks and 8 plants, then tested on 1,581 photos from observers it had not seen. It answers only when it is at least 60% confident. In that test:</p><ul><li>It answered for 73.6% of tick and plant photos.</li><li>When it answered, it was right 90.8% of the time (95% CI 88.7 to 92.5).</li><li>It correctly declined 93.2% of photos of other things (95% CI 90.2 to 95.4).</li><li>Plants did better than ticks. The brown dog tick is not reliable (16 test photos).</li></ul><p class="small">Limits: test photos came from iNaturalist, not from Arkansas field use. This is not a clinical validation. A photo cannot tell what caused a mark, whether a tick passed on an illness, or how serious a reaction is. Skin photos are never analyzed. Symptoms always come first. Photo credits are in the project files.</p></div>
-  <h2>What do you need help with?</h2>
-  <div class="seg" role="group" aria-label="Exposure type">${modes.map(([id, t]) => `<button data-mode="${id}" aria-pressed="${state.mode === id}">${t}</button>`).join("")}</div>
+  main.innerHTML = `<a class="back" href="#/scan">&#8249; Back</a><h1>${esc(k[1])}</h1>
   <h2>Any of these right now?</h2>
   <p class="small">Check anything that applies. Symptoms are checked before anything else is shown.</p>
-  <div class="card">${FLAGS.filter(([k]) => k !== "possibleIngestion" || state.mode !== "ingestionPlant").map(([k, t]) => `<label class="check"><input type="checkbox" data-flag="${k}" ${state.flags[k] ? "checked" : ""}><span>${t}</span></label>`).join("")}
+  <div class="card">${FLAGS.filter(([k2]) => k2 !== "possibleIngestion" || state.mode !== "ingestionPlant").map(([k2, t]) => `<label class="check"><input type="checkbox" data-flag="${k2}" ${state.flags[k2] ? "checked" : ""}><span>${t}</span></label>`).join("")}
   <p class="small">No listed warning sign selected does not mean you do not need care.</p></div>
   ${state.mode === "contactPlant" ? plantPicker() : ""}
   ${state.mode !== "contactPlant" ? cameraBlock() : ""}
@@ -135,7 +147,7 @@ function viewScan() {
 }
 function plantPicker() {
   return `<h2>Plant look-alike example</h2>
-  <p class="small">A plant photo cannot explain a rash. Do not touch a plant to get a picture. These are scripted examples, not results from a photo.</p>
+  <p class="small">A plant photo cannot explain a rash. Do not handle a plant in order to photograph it. These are scripted examples, not results from a photo.</p>
   <label class="small" for="ex">Example</label>
   <select id="ex">${Object.entries(PLANTS).map(([k, v]) => `<option value="${k}" ${state.example === k ? "selected" : ""}>${v.title}</option>`).join("")}</select>`;
 }
@@ -163,7 +175,7 @@ function resultHTML(tier) {
     if (state.mode === "ingestionPlant") ids.push("plant-unknown");
   }
   if (state.mode === "contactPlant" && tier < 4) h += plantResult();
-  if (state.photo && state.mode !== "contactPlant") h += `<div class="card"><h3>Your photo</h3>${state.mode === "skin" ? `<p>Skin photos are never analyzed. A photo cannot tell what caused a mark or how serious it is. Symptoms and a clinician decide.</p>` : `<p>Optional image check. It runs on this device with a model trained for 5 ticks and 8 plants. Measured results are on the About screen.</p><div class="row"><button class="btn secondary" id="analyze">Analyze photo</button></div><div id="mlOut" aria-live="polite"></div>`}
+  if (state.photo && state.mode !== "contactPlant") h += `<div class="card"><h3>Your photo</h3>${state.mode === "skin" ? `<p>Skin photos are not analyzed. A photo cannot tell what caused a mark or how serious it is.</p>` : `<p>Optional: see a possible match for this photo. It runs on this device. It is a guess, not a diagnosis.</p><div class="row"><button class="btn secondary" id="analyze">Analyze photo</button></div><div id="mlOut" aria-live="polite"></div>`}
    <label class="check"><input type="checkbox" id="keep"><span>Keep photo with saved result</span></label></div>`;
   h += [...new Set(ids)].map(id => card(id)).filter(Boolean).map(c => cardHTML(c, { save: false })).join("");
   h += `<div class="row"><button class="btn" id="saveResult">Save this result</button></div>`;
@@ -173,7 +185,7 @@ function plantResult() {
   const p = PLANTS[state.example];
   if (!p.name) return `<div class="card"><span class="chip scripted">Scripted example, not based on a photo</span><h2>${esc(p.title)}</h2>
    <p><b>Stay away from the plant until someone confirms what it is.</b></p>
-   <p>Take another photo that shows the leaves, stem, flowers, fruit, and the whole plant. Do not touch the plant to get a picture. Do not taste plants or cut roots to identify them.</p></div>`;
+   <p>Take another photo that shows the leaves, stem, flowers, fruit, and the whole plant. Do not handle the plant in order to photograph it. Do not sample plants or cut roots to identify them.</p></div>`;
   return `<div class="card"><span class="chip scripted">Scripted example, not based on a photo</span><h2>${esc(p.title)}</h2><p>Possible match, not confirmed. ${esc(p.look)}</p>
    <p class="small">${esc(p.name)} (${esc(p.sci)}). Poison ivy, poison oak, poison sumac, and irritating spurges can look like other plants. Unable to identify and multiple plants are always possible results.</p>
    <table>${p.rows.map(([a, b]) => `<tr><th>${esc(a)}</th><td>${esc(b)}</td></tr>`).join("")}</table></div>`;
@@ -337,15 +349,15 @@ function viewAbout() {
   main.innerHTML = `<h1>About and settings</h1>
   <div class="card"><label class="check"><input type="checkbox" id="demo" ${s.demo ? "checked" : ""}><span><b>Demo Mode</b><br><span class="small">When on, emergency buttons show a message and do not dial or open a site. Leave it on for demonstrations.</span></span></label></div>
   <div class="card"><h3>What this is</h3><p>Naturva is an Arkansas-focused outdoor health education concept built by students as a prototype. It does not diagnose conditions, identify the cause of a skin reaction, or determine whether someone needs medical care. Do not delay professional care.</p></div>
-  <div class="card"><h3>What it does not do</h3><ul class="tight"><li>No image model is used. Photos are never analyzed, so no accuracy rate exists.</li><li>Plant results are scripted examples, not matches from a photo.</li><li>No live health alerts or nearby clinic search.</li></ul></div>
+  <div class="card"><h3>What it does not do</h3><ul class="tight"><li>It does not diagnose. A photo guess can be wrong.</li><li>Plant look-alike pages are written examples, not matches from a photo.</li><li>No live health alerts or nearby clinic search.</li></ul></div>
   <div class="card"><h3>Review status</h3><p>Medical content has not yet received review by a qualified reviewer. Every guide is marked draft. Source links and dates are shown on each guide.</p></div>
-  <div class="card"><h3>Privacy</h3><p>No accounts, analytics, or uploads. The camera feed and photos stay in your browser. Saved items stay on this device. The only network request is an optional National Weather Service forecast you start yourself.</p></div>
+  <div class="card"><h3>Privacy</h3><p>No accounts, analytics, or uploads. The camera feed and photos stay in your browser. Saved items stay on this device. The optional image check downloads its model once, and the weather forecast is only requested when you start it.</p></div>
   <div class="card"><h3>Emergency</h3><p>For an emergency, call 911. For a possible poisoning, call Arkansas Poison Control at 1-800-222-1222.</p></div>
   <button class="btn secondary block" id="wipe">Delete all saved items and settings</button>`;
   $("#demo").onchange = e => setSetting("demo", e.target.checked);
   $("#wipe").onclick = () => { if (confirm("Delete saved items and settings from this device?")) { localStorage.clear(); state.photo = null; state.tray = []; renderBadge(); viewAbout(); } };
 }
-function notFound() { main.innerHTML = `<h1>Not found</h1><p><a href="#/scan">Go to Scan</a></p>`; }
+function notFound() { main.innerHTML = `<h1>Not found</h1><p><a href="#/scan">Go to the start page</a></p>`; }
 
 /* ---------- Router ---------- */
 function route() {
@@ -353,7 +365,7 @@ function route() {
   const h = location.hash.replace(/^#\/?/, "") || "scan", [a, b] = h.split("/");
   const tab = { scan: "scan", plan: "plan", trail: "plan", learn: "learn", topic: "learn", card: "learn", resources: "resources", saved: "saved", about: "" }[a] ?? "scan";
   document.querySelectorAll(".tabs a").forEach(x => { x.classList.toggle("on", x.dataset.tab === tab); x.setAttribute("aria-current", x.dataset.tab === tab ? "page" : "false"); });
-  ({ scan: viewScan, plan: viewPlan, learn: viewLearn, resources: viewResources, saved: viewSaved, about: viewAbout, topic: () => viewTopic(b), card: () => viewCard(b), trail: () => viewTrail(b) }[a] || viewScan)();
+  ({ scan: () => { if (b) { if (state.kind !== b) resetFlow(); viewScan(b); } else viewHelp(); }, plan: viewPlan, learn: viewLearn, resources: viewResources, saved: viewSaved, about: viewAbout, topic: () => viewTopic(b), card: () => viewCard(b), trail: () => viewTrail(b) }[a] || viewHelp)();
   window.scrollTo(0, 0);
 }
 (async function init() {
@@ -380,7 +392,7 @@ function loadScript(src) { return new Promise((res, rej) => { const s = document
 async function loadML(out) {
   if (mlSession) return;
   out.innerHTML = `<p class="small">Loading the image model (about 17 MB the first time).</p>`;
-  if (!window.ort) await loadScript("https://cdn.jsdelivr.net/npm/onnxruntime-web@1/dist/ort.min.js");
+  if (!window.ort) await loadScript("https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js");
   mlLabels = await (await fetch("model/labels.json")).json();
   const buf = await (await fetch("model/model.onnx")).arrayBuffer();
   mlSession = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
@@ -404,11 +416,11 @@ async function analyzePhoto() {
     const e = z.map(v => Math.exp(v - mx)), sum = e.reduce((a, b) => a + b, 0), p = e.map(v => v / sum), cls = mlLabels.classes, thr = mlLabels.reject_threshold;
     const order = p.map((v, i) => i).sort((a, b) => p[b] - p[a]), top = order[0], answered = cls[top] !== "other" && p[top] >= thr;
     const shown = order.filter(i => cls[i] !== "other").slice(0, 3);
-    out.innerHTML = `<div class="card"><span class="chip scripted">Trained on photos, tested on photos it had not seen</span>
+    out.innerHTML = `<div class="card"><span class="chip scripted">Experimental</span>
       <h3>${answered ? "Possible match, not confirmed" : "Unable to identify"}</h3>
       ${answered ? `<table>${shown.map(i => `<tr><th>${esc(ML_NAMES[cls[i]])}</th><td>confidence ${Math.round(p[i] * 100)}%</td></tr>`).join("")}</table>`
-        : `<p>The model is not confident that this is one of the ticks or plants it knows. Try a closer, steadier photo in good light. This does not mean anything is safe.</p>`}
-      <p class="small">Confidence is how sure the model is, not the chance it is right. It was tested on iNaturalist photos, not on photos taken in Arkansas. When it answers, it was right about 91% of the time in that test, and it answered for about 74% of tick and plant photos. Ticks are less reliable than plants, and the brown dog tick is not reliable. A guess cannot tell you whether a tick carried an illness or whether a plant caused a rash. Do not touch an unknown plant or eat it. Symptoms always come first.</p></div>`;
+        : `<p>The model is not confident about this photo. Try a closer, steadier photo in good light. This does not mean anything is safe.</p>`}
+      <p class="small">Confidence is how sure the model is, not the chance it is right. This is a guess, not a diagnosis. Do not handle or consume an unknown plant. Symptoms come first.</p></div>`;
   } catch (err) {
     out.innerHTML = `<p class="card"><b>The image check could not run.</b> It needs an internet connection the first time to load the model. Your symptom guidance above is not affected.</p>`;
   }
