@@ -288,7 +288,7 @@ function viewPlan() {
 function viewTrail(id) {
   const t = TRAILS.trails.find(x => x.id === id); if (!t) return notFound();
   const area = TRAILS.areas.find(a => a.id === t.forecastAreaID);
-  main.innerHTML = `<p><a href="#/plan">Back to Plan</a></p><h1>${esc(t.name)}</h1><p>${esc(t.summary)}</p>
+  main.innerHTML = `<a class="back" href="#/plan">&#8249; Back to Plan</a><h1>${esc(t.name)}</h1><p>${esc(t.summary)}</p>
   <div class="card"><table>${[["Distance", t.distance], ["Time", t.duration], ["Terrain", t.terrain], ["Pets", t.pets]].map(([a, b]) => `<tr><th>${a}</th><td>${esc(b)}</td></tr>`).join("")}</table></div>
   <h2>Prepare</h2><div class="card"><ul class="tight">${t.preparation.map(i => `<li>${esc(i)}</li>`).join("")}</ul></div>
   <h2>Fall notes</h2><div class="card"><ul class="tight">${t.octoberNotes.map(i => `<li>${esc(i)}</li>`).join("")}</ul></div>
@@ -316,12 +316,12 @@ function viewLearn() {
 }
 function viewTopic(id) {
   const t = CONTENT.topics.find(x => x.id === id); if (!t) return notFound();
-  main.innerHTML = `<p><a href="#/learn">Back to Learn</a></p><h1>${esc(t.title)}</h1>
+  main.innerHTML = `<a class="back" href="#/learn">&#8249; Back to Learn</a><h1>${esc(t.title)}</h1>
   ${CONTENT.cards.filter(c => c.topic === id).map(c => `<a class="link" href="#/card/${c.id}"><div>${esc(c.title)}<span class="s">${esc(c.summary.slice(0, 90))}${c.summary.length > 90 ? "…" : ""}</span></div></a>`).join("")}`;
 }
 function viewCard(id) {
   const c = card(id); if (!c) return notFound();
-  main.innerHTML = `<p><a href="#/topic/${c.topic}">Back</a></p>${cardHTML(c)}`;
+  main.innerHTML = `<a class="back" href="#/topic/${c.topic}">&#8249; Back</a>${cardHTML(c)}`;
 }
 
 /* ---------- Resources ---------- */
