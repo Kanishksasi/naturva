@@ -104,7 +104,7 @@ main>.card:not(.tier):nth-child(n){background:#fff}
 .hero:after{width:200px;height:200px;right:-20px;bottom:-110px;border:26px solid rgba(255,255,255,.55)}
 .hero>*{position:relative;z-index:1}
 .eyebrow{display:flex;align-items:center;gap:8px;color:var(--title);font-weight:600;font-size:14px;margin:0 0 14px!important}
-.hero h1{font-size:clamp(28px,8.2vw,52px);line-height:1;letter-spacing:-.045em;font-weight:800;margin:0 0 14px;color:var(--ink)}
+.hero h1{font-size:clamp(23px,7.2vw,52px);text-wrap:balance;line-height:1;letter-spacing:-.045em;font-weight:800;margin:0 0 14px;color:var(--ink)}
 .hero h1 span{display:block}.hero h1 .b{color:#2B6A9E}
 .hero .sub{font-size:16px;color:var(--muted);max-width:34ch}
 .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 6px}
@@ -140,4 +140,14 @@ h1{letter-spacing:-.03em}
   .tabs a:hover{background:rgba(255,255,255,.10)}
   .tabs a.on{background:rgba(255,255,255,.20);color:#fff}
   .tabs svg{width:22px;height:22px}
+}
+
+html,body{overflow-x:hidden}
+.facts>div,.options>*,.hero>*{min-width:0}
+@media (max-width:360px){
+  main{padding-left:12px;padding-right:12px}
+  .hero{padding:24px 18px}
+  .facts{gap:6px}.facts div{padding:10px 8px}.facts b{font-size:14px}.facts span{font-size:11.5px}
+  .em{font-size:12.5px;padding:6px 4px}
+  .brand small{display:none}
 }
