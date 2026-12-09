@@ -134,7 +134,6 @@ function viewHelp() {
   ];
   const day = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   main.innerHTML = `<section class="hero"><p class="eyebrow">${esc(day)}</p><h1><span>Know before you go.</span><span class="b">Outdoors, with confidence.</span></h1><p class="sub">Quick guidance for ticks, plants, and bites in Arkansas.</p></section>
-  <div class="facts"><div><b>Arkansas</b><span>Regional focus</span></div><div><b>Private</b><span>Stays on this device</span></div><div><b>Education</b><span>Not a diagnosis</span></div></div>
   <h2 class="sec">What do you need help with?</h2>
   <div class="options">${opts.map((o, n) => `<a class="opt o${n % 3}" href="${o.href}"><span class="ic">${ico(o.i)}</span><span class="tx"><b>${esc(o.t)}</b><span class="s">${esc(o.d)}</span></span></a>`).join("")}</div>`;
 }
