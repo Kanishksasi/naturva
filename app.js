@@ -129,8 +129,7 @@ function viewHelp() {
   state.kind = null;
   const opts = [
     ...Object.entries(KINDS).map(([k, [m, t, d]]) => ({ href: "#/scan/" + k, i: { tick: "tick", skin: "skin", plant: "plant", swallowed: "swallow" }[k], t, d })),
-    { href: "#/plan", i: "plan", t: "Trip planning", d: "Seasonal precautions and trail guidance." },
-    { href: "#/learn", i: "learn", t: "Prevention education", d: "Short guides on ticks, plants, and bites." }
+    { href: "#/before/1", i: "plan", t: "Learn before you go", d: "Plan your trip, then review prevention guidance." }
   ];
   const day = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   main.innerHTML = `<section class="hero"><p class="eyebrow">${esc(day)}</p><h1><span>Know before you go.</span><span class="b">Outdoors, with confidence.</span></h1><p class="sub">Quick guidance for ticks, plants, and bites in Arkansas.</p></section>
@@ -271,42 +270,109 @@ function addPhoto(url) { stopCam(); state.photo = url; state.tray.unshift(url); 
 /* ---------- Plan ---------- */
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 function tickBanner(m) { return m <= 2 ? "Ticks may be active during warm weather. Keep checking after outdoor activity." : m <= 8 ? "Higher tick awareness season in Arkansas." : "Tick exposure is still possible. Cooler weather does not eliminate risk."; }
+/* ---------- Live weather: National Weather Service (public, no key). Only fixed trailhead reference coordinates are sent. ---------- */
+const wxCache = {};
+async function getWx(area) {
+  const c = wxCache[area.id]; if (c && Date.now() - c.at < 600000) return c.v;
+  const H = { headers: { Accept: "application/geo+json" } }, lat = area.latitude.toFixed(4), lon = area.longitude.toFixed(4);
+  const p = await (await fetch(`https://api.weather.gov/points/${lat},${lon}`, H)).json();
+  const [f, h, a] = await Promise.all([
+    fetch(p.properties.forecast, H).then(r => r.json()),
+    fetch(p.properties.forecastHourly, H).then(r => r.json()),
+    fetch(`https://api.weather.gov/alerts/active?point=${lat},${lon}`, H).then(r => r.json()).catch(() => ({ features: [] }))
+  ]);
+  const v = { now: h.properties.periods[0], hours: h.properties.periods.slice(0, 12), days: f.properties.periods.slice(0, 6), alerts: (a.features || []).map(x => x.properties), updated: f.properties.updateTime };
+  wxCache[area.id] = { at: Date.now(), v }; return v;
+}
+const maxNum = str => Math.max(0, ...(String(str).match(/\d+/g) || [0]).map(Number));
+function wxTips(w) {
+  const n = w.now, t = n.temperature, wind = maxNum(n.windSpeed), pop = Math.max(0, ...w.hours.map(x => x.probabilityOfPrecipitation?.value ?? 0));
+  const txt = (w.hours.map(x => x.shortForecast).join(" ") + " " + n.shortForecast).toLowerCase(), tips = [];
+  if (t >= 90) tips.push(["Heat", "Heat illness is a risk at this temperature. Start early, carry extra water, and rest in shade."]);
+  else if (t >= 80) tips.push(["Warm conditions", "Drink water often and plan shade breaks, especially on exposed bluffs."]);
+  else if (t <= 40) tips.push(["Cold conditions", "Dress in layers and keep clothing dry. Wet clothing near water increases the risk of hypothermia."]);
+  if (pop >= 40 || /rain|shower|storm/.test(txt)) tips.push(["Wet conditions", "Rock and creek crossings can become slippery. Creek levels can rise quickly. Do not cross high water."]);
+  if (/thunder/.test(txt)) tips.push(["Thunderstorms", "Avoid exposed bluffs, ridges, and open water. Delay or end the hike if storms approach."]);
+  if (wind >= 20) tips.push(["Strong wind", "Stay well back from bluff edges. Falling branches are possible in wooded areas."]);
+  if (t >= 40) tips.push(["Tick awareness", "Ticks can be active at this temperature. Use repellent, wear light clothing, and check your body after the hike."]);
+  else tips.push(["Tick awareness", "Tick activity is lower near freezing but not zero. Check clothing and skin after the hike."]);
+  return tips;
+}
+function wxHTML(area, w, full) {
+  const n = w.now, pop = Math.max(0, ...w.hours.slice(0, 6).map(x => x.probabilityOfPrecipitation?.value ?? 0)), rh = n.relativeHumidity?.value;
+  const al = w.alerts.length ? w.alerts.map(x => `<div class="alertbox"><b>${esc(x.event)}</b><br><span class="small">${esc(x.headline || "")}</span></div>`).join("") : `<p class="small okline">No active National Weather Service alerts for this area right now.</p>`;
+  return `<div class="wxnow"><div class="deg">${esc(n.temperature)}&deg;</div><div><b>${esc(n.shortForecast)}</b><span class="small">Wind ${esc(n.windSpeed)} ${esc(n.windDirection)}. Rain chance ${pop}% in the next 6 hours.${rh != null ? ` Humidity ${esc(rh)}%.` : ""}</span></div></div>${al}
+  ${full ? `<h3>What this means for your hike</h3><ul class="tight">${wxTips(w).map(([t, d]) => `<li><b>${esc(t)}.</b> ${esc(d)}</li>`).join("")}</ul>
+  <h3>Next days</h3>${w.days.map(x => `<p class="dayrow"><b>${esc(x.name)}</b><span>${esc(x.temperature)}&deg;${esc(x.temperatureUnit)}. ${esc(x.shortForecast)}.</span></p>`).join("")}` : ""}
+  <p class="small">Updated ${esc(fmtDate(w.updated))}. Regional forecast for ${esc(area.name)}. Conditions on trails can differ. Education only, not a park alert. Source: National Weather Service (weather.gov).</p>`;
+}
+async function fillWx(sel, area, full) {
+  const box = $(sel); if (!box) return;
+  box.innerHTML = `<p class="small">Loading live conditions...</p>`;
+  try { const w = await getWx(area); const b2 = $(sel); if (b2) b2.innerHTML = wxHTML(area, w, full) + `<button class="btn secondary" data-refresh>Refresh</button>`; const r = $(sel + " [data-refresh]"); if (r) r.onclick = () => { delete wxCache[area.id]; fillWx(sel, area, full); }; }
+  catch { const b2 = $(sel); if (b2) b2.innerHTML = `<p>Live weather did not load. Check your connection, or open <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`; }
+}
+async function fillChips() {
+  for (const ar of TRAILS.areas) {
+    getWx(ar).then(w => document.querySelectorAll(`[data-chip="${ar.id}"]`).forEach(e => { e.textContent = `${w.now.temperature}° ${w.now.shortForecast}${w.alerts.length ? " · " + w.alerts.length + " alert" + (w.alerts.length > 1 ? "s" : "") : ""}`; e.classList.add("on"); })).catch(() => {});
+  }
+}
 function viewPlan() {
   main.innerHTML = `<h1>Plan</h1>
   <label class="small" for="mon">Month of your trip</label>
   <select id="mon">${MONTHS.map((n, i) => `<option value="${i}" ${state.month === i ? "selected" : ""}>${n}</option>`).join("")}</select>
   <p class="card"><b>${esc(tickBanner(state.month))}</b><br><span class="small">Ticks can be active in any month. No month is tick-free.</span></p>
   <h2>Trips</h2>
-  ${TRAILS.trails.map(t => `<a class="link" href="#/trail/${t.id}"><div>${esc(t.name)}<span class="s">${esc(t.summary)}</span></div></a>`).join("")}
+  ${TRAILS.trails.map(t => `<a class="link" href="#/trail/${t.id}"><div>${esc(t.name)}<span class="s">${esc(t.summary)}</span><span class="wxchip" data-chip="${esc(t.forecastAreaID)}">Live weather loading</span></div></a>`).join("")}
   <a class="link" href="#/card/tick-prevention"><div>Tick prevention<span class="s">Before you head out</span></div></a>
   <h2>Checklist</h2>
   <div class="card"><span class="chip draft">Checked ${esc(TRAILS.checkedOn)}</span><p class="small">Written for fall hiking at Buffalo National River.</p><ul class="tight">${TRAILS.octoberChecklist.map(i => `<li>${esc(i)}</li>`).join("")}</ul>
   ${TRAILS.seasonalSources.map(s => `<p class="small"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a> (${esc(s.sourceDate)})</p>`).join("")}</div>
-  <p class="small">No live health-alert feed is included. Check park alerts before you leave.</p>`;
+  <p class="small">Park alerts are not included in this app. Check park alerts before you leave.</p>`;
   $("#mon").onchange = e => { state.month = +e.target.value; viewPlan(); };
+  fillChips();
 }
 function viewTrail(id) {
   const t = TRAILS.trails.find(x => x.id === id); if (!t) return notFound();
   const area = TRAILS.areas.find(a => a.id === t.forecastAreaID);
   main.innerHTML = `<a class="back" href="#/plan">&#8249; Back to Plan</a><h1>${esc(t.name)}</h1><p>${esc(t.summary)}</p>
+  <h2>Live weather</h2><div class="card" id="wx"></div>
   <div class="card"><table>${[["Distance", t.distance], ["Time", t.duration], ["Terrain", t.terrain], ["Pets", t.pets]].map(([a, b]) => `<tr><th>${a}</th><td>${esc(b)}</td></tr>`).join("")}</table></div>
   <h2>Prepare</h2><div class="card"><ul class="tight">${t.preparation.map(i => `<li>${esc(i)}</li>`).join("")}</ul></div>
   <h2>Fall notes</h2><div class="card"><ul class="tight">${t.octoberNotes.map(i => `<li>${esc(i)}</li>`).join("")}</ul></div>
   <div class="card"><b>${esc(tickBanner(state.month))}</b><p class="small">General awareness for this habitat. Not a park alert.</p></div>
-  <h2>Weather</h2><div class="card" id="wx"><p class="small">Press the button to load a National Weather Service forecast for ${esc(area.name)}. This sends only the public reference coordinates of the trailhead area. No location from your device is used.</p><button class="btn secondary" id="loadWx">Load forecast</button></div>
   <a class="btn block" href="https://www.nps.gov/buff/planyourvisit/conditions.htm" target="_blank" rel="noopener">Check park alerts before you leave</a>
   <button class="btn secondary block" data-save-trail="${t.id}">Save this trip</button>
   <h3>Sources</h3><ul class="tight">${t.sources.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a><br><span class="small">${esc(s.sourceDate)}</span></li>`).join("")}</ul>
   <p class="small">Trailhead reference point: <a href="${esc(area.source.url)}" target="_blank" rel="noopener">${esc(area.source.title)}</a></p>`;
-  $("#loadWx").onclick = async () => {
-    const box = $("#wx"); box.innerHTML = `<p>Loading…</p>`;
-    try {
-      const p = await (await fetch(`https://api.weather.gov/points/${area.latitude.toFixed(4)},${area.longitude.toFixed(4)}`, { headers: { Accept: "application/geo+json" } })).json();
-      const f = await (await fetch(p.properties.forecast, { headers: { Accept: "application/geo+json" } })).json();
-      const per = f.properties.periods.slice(0, 6);
-      box.innerHTML = `<h3>NWS forecast</h3><p class="small">Updated ${esc(fmtDate(f.properties.updateTime))}. Regional forecast for ${esc(area.name)}. Conditions on trails can differ.</p>${per.map(x => `<p><b>${esc(x.name)}:</b> ${esc(x.temperature)}°${esc(x.temperatureUnit)}. ${esc(x.shortForecast)}. Wind ${esc(x.windSpeed)}.</p>`).join("")}<p class="small">Source: National Weather Service (weather.gov)</p>`;
-    } catch { box.innerHTML = `<p>The forecast did not load. Check your connection, or open <a href="https://www.weather.gov" target="_blank" rel="noopener">weather.gov</a>.</p>`; }
-  };
+  fillWx("#wx", area, true);
+}
+
+/* ---------- Learn before you go: Plan, then Learn ---------- */
+function viewBefore(step) {
+  step = step === "2" ? 2 : 1;
+  if (!state.trip) state.trip = TRAILS.trails[0].id;
+  const t = TRAILS.trails.find(x => x.id === state.trip), area = TRAILS.areas.find(a => a.id === t.forecastAreaID);
+  const bar = `<div class="steps" aria-label="Step ${step} of 2"><div class="st on"><i>1</i>Plan</div><div class="st ${step === 2 ? "on" : ""}"><i>2</i>Learn</div></div>`;
+  if (step === 1) {
+    main.innerHTML = `<a class="back" href="#/scan">&#8249; Back</a>${bar}<h1>Plan your trip</h1><p>Choose a month and a trip. Live conditions help you prepare.</p>
+    <label class="small" for="mon">Month of your trip</label><select id="mon">${MONTHS.map((n, i) => `<option value="${i}" ${state.month === i ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <h2 class="sec">Trip</h2><div class="options">${TRAILS.trails.map((x, i) => `<button class="opt trip o${i % 3}" data-trip="${x.id}" aria-pressed="${x.id === state.trip}"><span class="tx"><b>${esc(x.name)}</b><span class="s">${esc(x.summary)}</span><span class="wxchip" data-chip="${esc(x.forecastAreaID)}">Live weather loading</span></span></button>`).join("")}</div>
+    <h2 class="sec">Conditions</h2><div class="card" id="wx"></div>
+    <a class="btn block" href="#/before/2">Next: Learn</a>`;
+    $("#mon").onchange = e => { state.month = +e.target.value; viewBefore("1"); };
+    main.querySelectorAll("[data-trip]").forEach(b => b.onclick = () => { state.trip = b.dataset.trip; viewBefore("1"); });
+    fillWx("#wx", area, true); fillChips();
+  } else {
+    const pick = (topic, n) => CONTENT.cards.filter(c => c.topic === topic).slice(0, n);
+    const guides = [...pick("prevention", 2), ...pick("ticks", 3), ...pick("contact-plants", 1), ...pick("hazards", 2)];
+    main.innerHTML = `<a class="back" href="#/before/1">&#8249; Back to Plan</a>${bar}<h1>Learn before you go</h1>
+    <div class="card"><b>${esc(t.name)}</b><p class="small">${esc(MONTHS[state.month])}. ${esc(tickBanner(state.month))}</p><div id="wx"></div></div>
+    <h2 class="sec">Guides for this trip</h2>${guides.map(c => `<a class="link" href="#/card/${c.id}"><div>${esc(c.title)}<span class="s">${esc(c.summary.slice(0, 90))}${c.summary.length > 90 ? "..." : ""}</span></div></a>`).join("")}
+    <a class="btn block" href="#/trail/${t.id}">Open the full trip plan</a>
+    <a class="btn secondary block" href="#/learn">Browse all guides</a>`;
+    fillWx("#wx", area, false);
+  }
 }
 
 /* ---------- Learn ---------- */
@@ -358,7 +424,7 @@ function viewAbout() {
   <div class="card"><h3>What this is</h3><p>Naturva is an Arkansas-focused outdoor health education concept built by students as a prototype. It does not diagnose conditions, identify the cause of a skin reaction, or determine whether someone needs medical care. Do not delay professional care.</p></div>
   <div class="card"><h3>What it does not do</h3><ul class="tight"><li>It does not diagnose. A photo guess can be wrong.</li><li>Plant look-alike pages are written examples, not matches from a photo.</li><li>No live health alerts or nearby clinic search.</li></ul></div>
   <div class="card"><h3>Review status</h3><p>Medical content has not yet received review by a qualified reviewer. Every guide is marked draft. Source links and dates are shown on each guide.</p></div>
-  <div class="card"><h3>Privacy</h3><p>No accounts, analytics, or uploads. The camera feed and photos stay in your browser. Saved items stay on this device. The optional image check downloads its model once, and the weather forecast is only requested when you start it.</p></div>
+  <div class="card"><h3>Privacy</h3><p>No accounts, analytics, or uploads. The camera feed and photos stay in your browser. Saved items stay on this device. The optional image check downloads its model once. Trip pages request public National Weather Service data for fixed trailhead reference points. Nothing from your device, including your location, is sent.</p></div>
   <div class="card"><h3>Emergency</h3><p>For an emergency, call 911. For a possible poisoning, call Arkansas Poison Control at 1-800-222-1222.</p></div>
   <button class="btn secondary block" id="wipe">Delete all saved items and settings</button>`;
   $("#demo").onchange = e => setSetting("demo", e.target.checked);
@@ -370,9 +436,9 @@ function notFound() { main.innerHTML = `<h1>Not found</h1><p><a href="#/scan">Go
 function route() {
   stopCam();
   const h = location.hash.replace(/^#\/?/, "") || "scan", [a, b] = h.split("/");
-  const tab = { scan: "scan", plan: "plan", trail: "plan", learn: "learn", topic: "learn", card: "learn", resources: "resources", saved: "saved", about: "" }[a] ?? "scan";
+  const tab = { scan: "scan", before: "scan", plan: "plan", trail: "plan", learn: "learn", topic: "learn", card: "learn", resources: "resources", saved: "saved", about: "" }[a] ?? "scan";
   document.querySelectorAll(".tabs a").forEach(x => { x.classList.toggle("on", x.dataset.tab === tab); x.setAttribute("aria-current", x.dataset.tab === tab ? "page" : "false"); });
-  ({ scan: () => { if (b) { if (state.kind !== b) resetFlow(); viewScan(b); } else viewHelp(); }, plan: viewPlan, learn: viewLearn, resources: viewResources, saved: viewSaved, about: viewAbout, topic: () => viewTopic(b), card: () => viewCard(b), trail: () => viewTrail(b) }[a] || viewHelp)();
+  ({ scan: () => { if (b) { if (state.kind !== b) resetFlow(); viewScan(b); } else viewHelp(); }, plan: viewPlan, before: () => viewBefore(b), learn: viewLearn, resources: viewResources, saved: viewSaved, about: viewAbout, topic: () => viewTopic(b), card: () => viewCard(b), trail: () => viewTrail(b) }[a] || viewHelp)();
   window.scrollTo(0, 0);
 }
 (async function init() {
